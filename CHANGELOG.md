@@ -2,6 +2,11 @@
 
 All notable changes to `laravel-multipay` will be documented in this file.
 
+## 9.2.4 - 2026-12-02
+
+### Fixed
+- A Paystack renewal from a customer that no subscription row matches is saved as a renewal again. Since 9.2.3, `classifyCharge()` gave `Initial` when no row matched the charge's `customer_code` or email (for example a row with no stored `customer_code`, paid with another email), and `charge.success` then failed with `PaymentNotFoundException` (HTTP 500). Such a charge is now `Renewal` when the app has no checkout payment for its reference, and `saveRenewalPayment()` stores it with no `user_id`.
+
 ## 9.2.3 - 2026-12-02
 
 ### Fixed

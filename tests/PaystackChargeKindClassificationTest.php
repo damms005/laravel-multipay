@@ -5,6 +5,7 @@ use Damms005\LaravelMultipay\Models\Payment;
 use Damms005\LaravelMultipay\Models\PaymentPlan;
 use Damms005\LaravelMultipay\Models\Subscription;
 use Damms005\LaravelMultipay\Services\PaymentHandlers\Paystack;
+use Damms005\LaravelMultipay\Services\SubscriptionService;
 
 beforeEach(function () {
     config()->set('laravel-multipay.paystack_secret_key', 'sk_test_x');
@@ -39,6 +40,17 @@ it('classifies the first charge on a plan as an initial subscription charge', fu
         'payment_plan_id' => $plan->id,
         'next_payment_due_date' => now()->addMonth(),
         'payment_handler_subscription_code' => 'SUB_initial',
+    ]);
+
+    Payment::create([
+        'user_id' => 1,
+        'transaction_reference' => 'ref_initial',
+        'processor_transaction_reference' => 'ref_initial',
+        'payment_processor_name' => Paystack::getUniquePaymentHandlerName(),
+        'transaction_currency' => 'NGN',
+        'transaction_description' => 'checkout',
+        'original_amount_displayed_to_user' => 5000,
+        'metadata' => ['payment_plan_id' => $plan->id],
     ]);
 
     $payload = [
@@ -166,6 +178,17 @@ it('classifies a new customer on a plan as initial when another customer already
         'metadata' => ['payment_plan_id' => $plan->id],
     ]);
 
+    Payment::create([
+        'user_id' => 2,
+        'transaction_reference' => 'ref_newcomer',
+        'processor_transaction_reference' => 'ref_newcomer',
+        'payment_processor_name' => Paystack::getUniquePaymentHandlerName(),
+        'transaction_currency' => 'NGN',
+        'transaction_description' => 'checkout',
+        'original_amount_displayed_to_user' => 5000,
+        'metadata' => ['payment_plan_id' => $plan->id],
+    ]);
+
     $payload = [
         'event' => 'charge.success',
         'data' => [
@@ -176,4 +199,38 @@ it('classifies a new customer on a plan as initial when another customer already
     ];
 
     expect((new Paystack())->classifyCharge($payload))->toBe(ChargeKind::Initial);
+});
+
+it('classifies a charge on our plan with no checkout payment as a renewal, also after its renewal row is saved', function () {
+    $plan = PaymentPlan::create([
+        'name' => 'unmatched-plan',
+        'amount' => '5000',
+        'interval' => 'monthly',
+        'description' => 'test',
+        'currency' => 'NGN',
+        'payment_handler_fqcn' => Paystack::getUniquePaymentHandlerName(),
+        'payment_handler_plan_id' => 'PLN_unmatched',
+    ]);
+
+    Subscription::create([
+        'user_id' => 1,
+        'payment_plan_id' => $plan->id,
+        'next_payment_due_date' => now()->addMonth(),
+        'payment_handler_subscription_code' => 'SUB_no_customer_code',
+    ]);
+
+    $payload = [
+        'event' => 'charge.success',
+        'data' => [
+            'reference' => 'ref_unmatched_renewal',
+            'amount' => 500000,
+            'plan' => ['plan_code' => 'PLN_unmatched'],
+            'customer' => ['customer_code' => 'CUS_unknown', 'email' => 'other-email@example.com'],
+        ],
+    ];
+
+    expect((new Paystack())->classifyCharge($payload))->toBe(ChargeKind::Renewal);
+
+    expect(SubscriptionService::saveRenewalPayment($payload)->user_id)->toBeNull()
+        ->and((new Paystack())->classifyCharge($payload))->toBe(ChargeKind::Renewal);
 });

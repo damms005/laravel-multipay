@@ -188,7 +188,10 @@ class Paystack extends BasePaymentHandler implements PaymentHandlerInterface, Ma
             ->first();
 
         if (! $subscription) {
-            return ChargeKind::Initial;
+            // A first charge always has the payment its checkout made. A charge on our plan without one
+            // is a renewal for a customer we cannot match (e.g. a row with no customer_code, paid with
+            // another email). saveRenewalPayment() stores it with no user.
+            return $this->chargeHasCheckoutPayment($rawPayload) ? ChargeKind::Initial : ChargeKind::Renewal;
         }
 
         $priorSuccessfulPayment = PaymentResolver::newQuery()
@@ -209,6 +212,29 @@ class Paystack extends BasePaymentHandler implements PaymentHandlerInterface, Ma
             ->exists();
 
         return $priorSuccessfulPayment ? ChargeKind::Renewal : ChargeKind::Initial;
+    }
+
+    /**
+     * Uses the lookup of ChargeSuccess for a first charge. A renewal row that
+     * saveRenewalPayment() made for this reference does not count.
+     */
+    protected function chargeHasCheckoutPayment(array $rawPayload): bool
+    {
+        $reference = data_get($rawPayload, 'data.reference');
+        $appReference = data_get($rawPayload, 'data.metadata.reference');
+
+        if (blank($reference) && blank($appReference)) {
+            return false;
+        }
+
+        return PaymentResolver::newQuery()
+            ->withTrashed()
+            ->where(function ($query) use ($reference, $appReference) {
+                $query->when(filled($reference), fn ($query) => $query->where('processor_transaction_reference', $reference))
+                    ->when(filled($appReference), fn ($query) => $query->orWhere('transaction_reference', $appReference));
+            })
+            ->get()
+            ->contains(fn ($payment) => ! data_get($payment->metadata, 'renewal'));
     }
 
     public function toProviderAmount(Payment $payment): int
