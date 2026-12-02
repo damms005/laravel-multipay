@@ -302,9 +302,12 @@ it('finds existing plan instead of creating duplicate via findOrCreatePaymentPla
 
     $handler = new Paystack();
 
+    config()->set('app.name', 'Acme');
+
     $first = SubscriptionService::findOrCreatePaymentPlan($handler, '5000', 'monthly', 'Test plan', 'NGN');
 
-    expect($first->amount)->toBe('5000')
+    expect($first->name)->toBe('Acme monthly (NGN 50)')
+        ->and($first->amount)->toBe('5000')
         ->and($first->interval)->toBe('monthly')
         ->and($first->currency)->toBe('NGN');
 
@@ -316,8 +319,10 @@ it('finds existing plan instead of creating duplicate via findOrCreatePaymentPla
 });
 
 it('recreates a plan whose name is still held by a soft-deleted plan via findOrCreatePaymentPlan', function () {
+    config()->set('app.name', 'Acme');
+
     $trashedPlan = PaymentPlan::create([
-        'name' => 'paystack-monthly-400000-NGN',
+        'name' => 'Acme monthly (NGN 4,000)',
         'amount' => '400000',
         'interval' => 'monthly',
         'description' => 'Retired plan',
@@ -341,10 +346,39 @@ it('recreates a plan whose name is still held by a soft-deleted plan via findOrC
 
     $plan = SubscriptionService::findOrCreatePaymentPlan(new Paystack(), '400000', 'monthly', 'Monthly plan', 'NGN');
 
-    expect($plan->name)->toBe('paystack-monthly-400000-NGN')
+    expect($plan->name)->toBe('Acme monthly (NGN 4,000)')
         ->and($plan->payment_handler_plan_id)->toBe('PLN_fresh001')
-        ->and($trashedPlan->fresh()->name)->toBe("paystack-monthly-400000-NGN-trashed-{$trashedPlan->id}")
+        ->and($trashedPlan->fresh()->name)->toBe("Acme monthly (NGN 4,000)-trashed-{$trashedPlan->id}")
         ->and($trashedPlan->fresh()->trashed())->toBeTrue();
+});
+
+it('creates a plan with the given name and adds a suffix when an active plan of another handler holds it', function () {
+    PaymentPlan::create([
+        'name' => 'Acme monthly (NGN 2,500)',
+        'amount' => '2500',
+        'interval' => 'monthly',
+        'description' => 'Flutterwave plan',
+        'currency' => 'NGN',
+        'payment_handler_fqcn' => 'Flutterwave',
+        'payment_handler_plan_id' => 'FLW_1',
+    ]);
+
+    $planResponse = new stdClass();
+    $planResponse->data = (object) ['plan_code' => 'PLN_named001'];
+
+    $planMock = Mockery::mock();
+    $planMock->shouldReceive('create')->once()
+        ->withArgs(fn (array $payload) => $payload['name'] === 'Acme monthly (NGN 2,500) #2' && $payload['amount'] === '250000')
+        ->andReturn($planResponse);
+
+    $paystackMock = Mockery::mock(PaystackHelper::class);
+    $paystackMock->plan = $planMock;
+
+    app()->bind(PaystackHelper::class, fn () => $paystackMock);
+
+    $plan = SubscriptionService::findOrCreatePaymentPlan(new Paystack(), '250000', 'monthly', 'Monthly plan', 'NGN', 'Acme monthly (NGN 2,500)');
+
+    expect($plan->name)->toBe('Acme monthly (NGN 2,500) #2');
 });
 
 it('uses displayAmount for original_amount_displayed_to_user when provided', function () {

@@ -2,9 +2,11 @@
 
 All notable changes to `laravel-multipay` will be documented in this file.
 
-## Unreleased
+## 9.2.3 - 2026-12-02
 
 ### Fixed
+- Plan names show the amount in major units. `findOrCreatePaymentPlan()` named new plans `{handler}-{interval}-{amount}-{currency}` with the amount in the provider's unit, so Paystack charge emails showed `paystack-monthly-250000-NGN` for a NGN 2,500 charge. New plans are now named `{app name} {interval} ({currency} {amount})`, e.g. `Acme monthly (NGN 2,500)`. Existing plans keep their names, and the lookup is unchanged (handler, amount, interval, currency).
+- Paystack `changeSubscriptionQuantity()` names the new plan with its total, e.g. `Acme monthly x3 (NGN 7,500)`. It added ` x3 <random hex>` to the old plan name, which kept the old (single-unit) amount in the name.
 - Paystack renewals are credited to the customer who paid. `SubscriptionService::saveRenewalPayment()` matched the newest subscription on the plan that had any subscription code (`orWhereNotNull`), so on a plan with 2 or more subscribers every renewal went to the same user. It now matches the charge's `customer_code`, or else the email of the subscription's user. When nothing matches, the payment is saved with no `user_id`, and no other user gets the value.
 - `subscription.create` links the subscription code to the paying customer's subscription. It took the newest subscription on the plan with no code, so a second subscriber on the same plan could receive the first subscriber's code and customer.
 - `Paystack::classifyCharge()` matches the subscription by customer, and leaves the charge it classifies out of the prior-payment check. Before, a first charge whose payment was already marked successful was classified as a renewal. The `orWhere` on `payment_handler_fqcn` is now grouped, so it can no longer match a plan with another plan code.

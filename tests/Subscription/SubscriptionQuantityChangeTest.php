@@ -77,6 +77,7 @@ it('rejects an unknown proration behavior on Polar', function () {
 
 it('bumps Paystack quantity via disable + create-plan + create-subscription and dispatches SubscriptionCodeReplaced', function () {
     Event::fake([SubscriptionCodeReplaced::class]);
+    config()->set('app.name', 'Acme');
 
     $fetchResponse = new stdClass();
     $fetchResponse->status = true;
@@ -125,7 +126,7 @@ it('bumps Paystack quantity via disable + create-plan + create-subscription and 
             return $payload['amount'] === 1500000
                 && $payload['interval'] === 'monthly'
                 && $payload['currency'] === 'NGN'
-                && str_starts_with($payload['name'], 'Family plan x3');
+                && $payload['name'] === 'Acme monthly x3 (NGN 15,000)';
         })
         ->andReturn($planCreateResponse);
 

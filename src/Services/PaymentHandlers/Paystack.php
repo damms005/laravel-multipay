@@ -18,6 +18,7 @@ use Damms005\LaravelMultipay\Enums\ChargeKind;
 use Damms005\LaravelMultipay\Events\SubscriptionCodeReplaced;
 use Damms005\LaravelMultipay\Exceptions\UnknownWebhookException;
 use Damms005\LaravelMultipay\Services\PaymentResolver;
+use Damms005\LaravelMultipay\Services\SubscriptionService;
 use Damms005\LaravelMultipay\ValueObjects\PaystackVerificationResponse;
 use Damms005\LaravelMultipay\ValueObjects\SubscriptionQuantityChange;
 use Damms005\LaravelMultipay\Webhooks\Contracts\WebhookHandler;
@@ -443,6 +444,11 @@ class Paystack extends BasePaymentHandler implements PaymentHandlerInterface, Ma
         return redirect()->away($payment->metadata['paystack_authorization_url']);
     }
 
+    public function planAmountInMajorUnits(string|int $amount): float
+    {
+        return ((int) $amount) / 100;
+    }
+
     public function createPaymentPlan(string $name, string $amount, string $interval, string $description, string $currency): string
     {
         $paystack = app()->make(PaystackHelper::class, ['secret_key' => $this->secret_key]);
@@ -568,7 +574,6 @@ class Paystack extends BasePaymentHandler implements PaymentHandlerInterface, Ma
         $unitAmountKobo = (int) ($existing->plan->amount ?? 0);
         $planInterval = $existing->plan->interval ?? null;
         $planCurrency = $existing->plan->currency ?? 'NGN';
-        $planName = $existing->plan->name ?? 'plan';
 
         if (empty($customerEmail) || empty($authorizationCode) || $unitAmountKobo <= 0 || empty($planInterval)) {
             throw new \Exception("Paystack subscription {$subscriptionCode} is missing customer/authorization/plan details required to change quantity.");
@@ -584,7 +589,7 @@ class Paystack extends BasePaymentHandler implements PaymentHandlerInterface, Ma
         }
 
         $newPlanAmountKobo = $unitAmountKobo * $newQuantity;
-        $newPlanName = "{$planName} x{$newQuantity} " . strtolower(substr(bin2hex(random_bytes(4)), 0, 8));
+        $newPlanName = SubscriptionService::planName($this, $newPlanAmountKobo, $planInterval, $planCurrency, $newQuantity);
 
         $planCreate = $paystack->plan->create([
             'name' => $newPlanName,

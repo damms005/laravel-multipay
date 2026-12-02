@@ -1,5 +1,6 @@
 <?php
 
+use Damms005\LaravelMultipay\Services\SubscriptionService;
 use Illuminate\Support\Facades\Http;
 use Damms005\LaravelMultipay\Services\PaymentHandlers\Polar;
 
@@ -36,6 +37,18 @@ it('creates a plan and maps the package interval to the Polar recurring interval
     'annually' => ['annually', ['interval' => 'year', 'count' => 1]],
     'yearly' => ['yearly', ['interval' => 'year', 'count' => 1]],
 ]);
+
+it('names a new Polar plan with its amount in major units', function () {
+    config()->set('app.name', 'Acme');
+
+    Http::fake([
+        'sandbox-api.polar.sh/v1/products/' => Http::response(['id' => 'prod_plan']),
+    ]);
+
+    $plan = SubscriptionService::findOrCreatePaymentPlan(new Polar(), '7.5', 'annually', 'Pro plan', 'USD');
+
+    expect($plan->name)->toBe('Acme yearly (USD 7.50)');
+});
 
 it('rejects an hourly billing interval', function () {
     Http::fake();

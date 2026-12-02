@@ -306,6 +306,8 @@ $plan = SubscriptionService::findOrCreatePaymentPlan(
 );
 ```
 
+The provider shows the plan name to the payer. Paystack puts it in its charge emails. A new plan gets a name with the amount in major units, for example `Acme monthly (NGN 50)` for 5000 kobo (`Acme` is `config('app.name')`). To use your own name, pass `name:`. If an active plan already has that name, the package adds ` #2`, ` #3` and so on.
+
 ### Subscribing a User to a Plan
 
 ```php

@@ -367,6 +367,14 @@ abstract class BasePaymentHandler
         throw new \Exception(static::class . " cannot resume previous payment session");
     }
 
+    /**
+     * Converts a plan amount, in the unit createPaymentPlan() takes, to major units (e.g. naira).
+     */
+    public function planAmountInMajorUnits(string|int $amount): float
+    {
+        return (float) $amount;
+    }
+
     public function createPaymentPlan(string $name, string $amount, string $interval, string $description, string $currency): string
     {
         throw new \Exception(static::class . " does not support creating payment plan");

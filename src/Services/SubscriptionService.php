@@ -9,6 +9,7 @@ use Damms005\LaravelMultipay\Exceptions\SubscriptionManagementException;
 use Damms005\LaravelMultipay\Models\Payment;
 use Damms005\LaravelMultipay\Models\PaymentPlan;
 use Damms005\LaravelMultipay\Models\Subscription;
+use Damms005\LaravelMultipay\Services\PaymentHandlers\BasePaymentHandler;
 use Damms005\LaravelMultipay\Services\PaymentHandlers\Paystack;
 use Damms005\LaravelMultipay\Services\PaymentResolver;
 use Illuminate\Foundation\Auth\User;
@@ -47,7 +48,11 @@ class SubscriptionService
             ])->saveQuietly());
     }
 
-    public static function findOrCreatePaymentPlan(PaymentHandlerInterface $handler, string $amount, string $interval, string $description, string $currency): PaymentPlan
+    /**
+     * @param string|null $name Name for a new plan. Defaults to planName(). Providers show it to the
+     *                          payer (Paystack puts it in its charge emails), so it must be readable.
+     */
+    public static function findOrCreatePaymentPlan(PaymentHandlerInterface $handler, string $amount, string $interval, string $description, string $currency, ?string $name = null): PaymentPlan
     {
         $existing = PaymentPlan::query()
             ->where('payment_handler_fqcn', $handler->getUniquePaymentHandlerName())
@@ -60,9 +65,45 @@ class SubscriptionService
             return $existing;
         }
 
-        $name = strtolower(class_basename($handler)) . "-{$interval}-{$amount}-{$currency}";
+        $name = static::nameNotHeldByActivePlan($name ?? static::planName($handler, $amount, $interval, $currency));
 
         return static::createPaymentPlan($handler, $name, $amount, $interval, $description, $currency);
+    }
+
+    /**
+     * A name the payer can read, with the amount in major units, e.g. "Acme monthly (NGN 2,500)".
+     * `$amount` is in the unit the handler's createPaymentPlan() takes (kobo for Paystack).
+     */
+    public static function planName(PaymentHandlerInterface $handler, string|int $amount, string $interval, string $currency, int $quantity = 1): string
+    {
+        $majorAmount = $handler instanceof BasePaymentHandler
+            ? $handler->planAmountInMajorUnits($amount)
+            : (float) $amount;
+
+        $label = trim(config('app.name') . ' ' . ($interval === 'annually' ? 'yearly' : $interval));
+
+        if ($quantity > 1) {
+            $label .= " x{$quantity}";
+        }
+
+        $decimals = floor($majorAmount) == $majorAmount ? 0 : 2;
+
+        return "{$label} ({$currency} " . number_format($majorAmount, $decimals) . ')';
+    }
+
+    /**
+     * Lookups match on amount, so 2 plans can share a readable name (e.g. one per handler).
+     * The unique index on `name` needs a suffix then.
+     */
+    protected static function nameNotHeldByActivePlan(string $name): string
+    {
+        $candidate = $name;
+
+        for ($attempt = 2; PaymentPlan::query()->where('name', $candidate)->exists(); $attempt++) {
+            $candidate = "{$name} #{$attempt}";
+        }
+
+        return $candidate;
     }
 
     public static function subscribeToPlan(PaymentHandlerInterface $handler, User $user, PaymentPlan $plan, string $completionUrl, ?string $transactionReference = null, ?array $metadata = null, ?string $displayAmount = null)
